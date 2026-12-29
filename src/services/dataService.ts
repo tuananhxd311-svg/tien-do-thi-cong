@@ -203,7 +203,23 @@ export async function syncFromGoogleSheet(): Promise<boolean> {
         base[fid] = json.floors[fid];
       }
     }
-    const snaps: WeeklySnapshot[] = json.snapshots;
+    // Merge local seed snapshots (15/12 -> 28/12) with remote snapshots by normalized date
+    const mergedByDate = new Map<string, WeeklySnapshot>();
+    for (const s of getInitialSnapshots()) {
+      const d = normalizeDateStr(s.date);
+      mergedByDate.set(d, { ...s, date: d });
+    }
+    for (const s of json.snapshots as WeeklySnapshot[]) {
+      const d = normalizeDateStr(s.date);
+      mergedByDate.set(d, {
+        ...s,
+        date: d,
+        label: normalizeLabelStr(s.label, d),
+      });
+    }
+    const snaps: WeeklySnapshot[] = Array.from(mergedByDate.values()).sort(
+      (a, b) => a.date.localeCompare(b.date)
+    );
     const logs: ActivityLog[] = Array.isArray(json.logs) ? json.logs : [];
 
     writeLocal(LS_FLOORS_KEY, base);
