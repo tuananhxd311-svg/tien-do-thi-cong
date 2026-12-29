@@ -20,6 +20,9 @@ const LS_SNAPSHOTS_KEY = 'tdtc_snapshots_v3';
 const LS_LOGS_KEY = 'tdtc_logs_v3';
 const LS_API_URL_KEY = 'tdtc_gsheet_api_url';
 
+const DEFAULT_GSHEET_API_URL =
+  'https://script.google.com/macros/s/AKfycbyloUqEvPZKtd5TlDBFr_bSdT8mcKDYmY2rvNYyM1qFAV6Zvd2BXw8VcLeN7-1V6BD1bA/exec';
+
 // Support ?api=https://script.google.com/... in URL so Boss can share one pre-configured link!
 export function getGoogleSheetApiUrl(): string {
   try {
@@ -34,7 +37,7 @@ export function getGoogleSheetApiUrl(): string {
   }
   const fromEnv = (import.meta.env.VITE_GSHEET_API_URL || '').trim();
   const fromLocal = (localStorage.getItem(LS_API_URL_KEY) || '').trim();
-  return fromLocal || fromEnv;
+  return fromLocal || fromEnv || DEFAULT_GSHEET_API_URL;
 }
 
 export function setGoogleSheetApiUrl(url: string): void {
