@@ -1,0 +1,194 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Security Posture Note:
+    // By explicit user requirement ("Mở link là cập nhật trực tiếp, không cần
+    // mã PIN/đăng nhập"), this app operates without Firebase Authentication so
+    // field supervisors and project managers can view and update progress via
+    // direct link. No PII (emails, phone numbers, credentials) is stored in
+    // Firestore. Defense-in-depth is enforced via strict schema validation,
+    // allowlisted document IDs, bounded field sizes, immutable snapshots,
+    // append-only audit logs, and universal delete denial.
+    //
+    // Collection: floors
+    // Document ID: floorId in ['T8', 'T7', 'T6', 'T5', 'T4']
+    // Fields (all required, no extraneous fields allowed):
+    //   - floorId: string (required, immutable, must equal document floorId)
+    //   - name: string (required, immutable, 1..50 chars)
+    //   - updatedAt: string (required, 1..50 chars, ISO 8601 timestamp string)
+    //   - updatedBy: string (required, 1..100 chars)
+    //   - phong: map (required, <= 50 work items)
+    //   - hanh_lang: map (required, <= 50 work items)
+    //   - lobby: map (required, <= 50 work items)
+    //
+    // Collection: snapshots (immutable weekly snapshots)
+    // Document ID: snapshotId (1..100 chars)
+    // Fields (all required, no extraneous fields allowed):
+    //   - id: string (required, must equal document snapshotId, 1..100 chars)
+    //   - label: string (required, 1..120 chars)
+    //   - date: string (required, 8..20 chars, YYYY-MM-DD)
+    //   - createdAt: string (required, 1..50 chars)
+    //   - createdBy: string (required, 1..100 chars)
+    //   - summary: map (required, keys subset of allowed floor IDs)
+    //   - notes: map (required, keys subset of allowed floor IDs)
+    //
+    // Collection: activity_logs (append-only audit trail)
+    // Document ID: auto-generated
+    // Fields (no extraneous fields allowed):
+    //   - floorId: string (required, in ['T8', 'T7', 'T6', 'T5', 'T4'])
+    //   - area: string (required, in ['phong', 'hanh_lang', 'lobby'])
+    //   - itemId: string (required, 1..50 chars)
+    //   - itemName: string (required, 1..200 chars)
+    //   - unitLabel: string (required, 1..200 chars)
+    //   - oldValue: number (required, 0..100)
+    //   - newValue: number (required, 0..100)
+    //   - updatedBy: string (required, 1..100 chars)
+    //   - createdAt: string (required, 1..50 chars)
+    //   - note: string (optional, 0..500 chars)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isValidFloorId(floorId) {
+      return floorId in ['T8', 'T7', 'T6', 'T5', 'T4'];
+    }
+
+    function isValidArea(area) {
+      return area in ['phong', 'hanh_lang', 'lobby'];
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidPercentage(val) {
+      return val is number && val >= 0 && val <= 100;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidFloorMap(mapData) {
+      return mapData is map && mapData.size() <= 50;
+    }
+
+    function isValidSnapshotFloorMap(mapData) {
+      return mapData is map &&
+        mapData.keys().hasOnly(['T8', 'T7', 'T6', 'T5', 'T4']);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update where applicable)
+    // ===============================================================
+
+    function isValidFloor(data, floorId) {
+      let allowedFields = ['floorId', 'name', 'updatedAt', 'updatedBy', 'phong', 'hanh_lang', 'lobby'];
+      return isValidFloorId(floorId) &&
+        hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, allowedFields) &&
+        data.floorId is string &&
+        data.floorId == floorId &&
+        isValidString(data.name, 1, 50) &&
+        isValidString(data.updatedAt, 1, 50) &&
+        isValidString(data.updatedBy, 1, 100) &&
+        isValidFloorMap(data.phong) &&
+        isValidFloorMap(data.hanh_lang) &&
+        isValidFloorMap(data.lobby);
+    }
+
+    function isValidSnapshot(data, snapshotId) {
+      let allowedFields = ['id', 'label', 'date', 'createdAt', 'createdBy', 'summary', 'notes'];
+      return isValidString(snapshotId, 1, 100) &&
+        hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, allowedFields) &&
+        data.id is string &&
+        data.id == snapshotId &&
+        isValidString(data.label, 1, 120) &&
+        isValidString(data.date, 8, 20) &&
+        isValidString(data.createdAt, 1, 50) &&
+        isValidString(data.createdBy, 1, 100) &&
+        isValidSnapshotFloorMap(data.summary) &&
+        isValidSnapshotFloorMap(data.notes);
+    }
+
+    function isValidActivityLog(data) {
+      let allowedFields = [
+        'floorId', 'area', 'itemId', 'itemName', 'unitLabel',
+        'oldValue', 'newValue', 'updatedBy', 'createdAt', 'note'
+      ];
+      let requiredFields = [
+        'floorId', 'area', 'itemId', 'itemName', 'unitLabel',
+        'oldValue', 'newValue', 'updatedBy', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, requiredFields) &&
+        data.floorId is string &&
+        isValidFloorId(data.floorId) &&
+        data.area is string &&
+        isValidArea(data.area) &&
+        isValidString(data.itemId, 1, 50) &&
+        isValidString(data.itemName, 1, 200) &&
+        isValidString(data.unitLabel, 1, 200) &&
+        isValidPercentage(data.oldValue) &&
+        isValidPercentage(data.newValue) &&
+        isValidString(data.updatedBy, 1, 100) &&
+        isValidString(data.createdAt, 1, 50) &&
+        isValidOptionalString(data, 'note', 0, 500);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /floors/{floorId} {
+      // Split get/list so unfiltered collection listeners (getDocs/onSnapshot)
+      // succeed while direct gets are restricted to valid floor IDs.
+      // Only valid floor IDs can ever be created.
+      allow get: if isValidFloorId(floorId);
+      allow list: if true;
+      allow create: if isValidFloor(request.resource.data, floorId);
+      allow update: if isValidFloor(request.resource.data, floorId) &&
+        areImmutableFieldsUnchanged(['floorId', 'name']);
+      allow delete: if false;
+    }
+
+    match /snapshots/{snapshotId} {
+      allow read: if true;
+      allow create: if isValidSnapshot(request.resource.data, snapshotId);
+      allow update, delete: if false;
+    }
+
+    match /activity_logs/{logId} {
+      allow read: if true;
+      allow create: if isValidActivityLog(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
