@@ -42,7 +42,7 @@ interface Props {
   projectData: ProjectData;
   snapshots: WeeklySnapshot[];
   logs: ActivityLog[];
-  onJumpToUpdate: (floorId: FloorId, area: AreaType, itemId: string) => void;
+  onJumpToUpdate?: (floorId: FloorId, area: AreaType, itemId: string) => void;
 }
 
 type StatusFilter = 'all' | 'zero' | 'in_progress' | 'done' | 'has_note';
@@ -367,7 +367,7 @@ export const DashboardView: React.FC<Props> = ({
                         <td key={fid} className="py-2 px-1.5 text-center">
                           <button
                             onClick={() =>
-                              onJumpToUpdate(fid, activeArea, item.id)
+                              onJumpToUpdate?.(fid, activeArea, item.id)
                             }
                             title={`Cập nhật ${item.name} - ${fid}`}
                             className={`w-full py-1 px-1.5 rounded-lg text-xs font-semibold border transition hover:scale-105 cursor-pointer ${getProgressColorClass(
@@ -446,7 +446,7 @@ export const DashboardView: React.FC<Props> = ({
               {allBottlenecks.map((b, idx) => (
                 <button
                   key={idx}
-                  onClick={() => onJumpToUpdate(b.floorId, b.area, b.itemId)}
+                  onClick={() => onJumpToUpdate?.(b.floorId, b.area, b.itemId)}
                   className="w-full text-left p-2.5 rounded-xl border border-amber-100 bg-amber-50/50 hover:bg-amber-50 transition flex items-start justify-between gap-2 cursor-pointer"
                 >
                   <div>

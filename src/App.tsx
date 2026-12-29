@@ -3,7 +3,6 @@ import {
   BarChart3,
   CalendarRange,
   Check,
-  ClipboardEdit,
   Cloud,
   CloudOff,
   Copy,
@@ -24,8 +23,6 @@ import {
 } from './services/dataService';
 import {
   ActivityLog,
-  AreaType,
-  FloorId,
   ProjectData,
   WeeklySnapshot,
 } from './types';
@@ -34,10 +31,9 @@ import {
   getInitialSnapshots,
 } from './utils/calculations';
 import { DashboardView } from './components/DashboardView';
-import { SupervisorUpdateView } from './components/SupervisorUpdateView';
 import { WeeklyCompareView } from './components/WeeklyCompareView';
 
-type Tab = 'dashboard' | 'update' | 'compare';
+type Tab = 'dashboard' | 'compare';
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('dashboard');
@@ -55,13 +51,6 @@ export default function App() {
   const [showConfig, setShowConfig] = useState(false);
   const [apiInput, setApiInput] = useState<string>(getGoogleSheetApiUrl);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
-
-  // Target selection when jumping from Dashboard -> Supervisor Update
-  const [jumpTarget, setJumpTarget] = useState<{
-    floorId: FloorId;
-    area: AreaType;
-    itemId: string;
-  }>({ floorId: 'T8', area: 'phong', itemId: '1' });
 
   useEffect(() => {
     let unsubFloors: (() => void) | undefined;
@@ -108,16 +97,6 @@ export default function App() {
     setTimeout(() => setCopiedShareLink(false), 2500);
   };
 
-  const handleJumpToUpdate = (
-    floorId: FloorId,
-    area: AreaType,
-    itemId: string
-  ) => {
-    setJumpTarget({ floorId, area, itemId });
-    setTab('update');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Top Navbar */}
@@ -132,7 +111,7 @@ export default function App() {
                 Tiến độ Thi công (Tầng 4 – Tầng 8)
               </h1>
               <p className="text-[11px] text-slate-400 hidden sm:block">
-                Đồng bộ dữ liệu Google Sheets · Cập nhật trực tuyến trên điện thoại
+                Đồng bộ dữ liệu Google Sheets · Theo dõi & So sánh tiến độ theo tuần
               </p>
             </div>
           </div>
@@ -173,7 +152,7 @@ export default function App() {
 
         {/* Navigation Tabs */}
         <div className="bg-slate-800/90 border-t border-slate-700/80">
-          <div className="max-w-7xl mx-auto px-2 sm:px-6 grid grid-cols-3 sm:flex gap-1 py-1.5">
+          <div className="max-w-7xl mx-auto px-2 sm:px-6 grid grid-cols-2 sm:flex gap-1 py-1.5">
             <button
               onClick={() => setTab('dashboard')}
               className={`flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
@@ -184,17 +163,6 @@ export default function App() {
             >
               <BarChart3 className="w-4 h-4" />
               <span>Tổng hợp (Sếp)</span>
-            </button>
-            <button
-              onClick={() => setTab('update')}
-              className={`flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
-                tab === 'update'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-300 hover:bg-slate-700/70'
-              }`}
-            >
-              <ClipboardEdit className="w-4 h-4" />
-              <span>Cập nhật (Giám sát)</span>
             </button>
             <button
               onClick={() => setTab('compare')}
@@ -279,15 +247,6 @@ export default function App() {
             projectData={projectData}
             snapshots={snapshots}
             logs={logs}
-            onJumpToUpdate={handleJumpToUpdate}
-          />
-        )}
-        {tab === 'update' && (
-          <SupervisorUpdateView
-            projectData={projectData}
-            initialFloor={jumpTarget.floorId}
-            initialArea={jumpTarget.area}
-            initialItemId={jumpTarget.itemId}
           />
         )}
         {tab === 'compare' && (
