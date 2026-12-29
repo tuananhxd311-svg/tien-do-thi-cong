@@ -15,13 +15,13 @@ import {
   getInitialSnapshots,
 } from '../utils/calculations';
 
-const LS_FLOORS_KEY = 'tdtc_floors_v3';
-const LS_SNAPSHOTS_KEY = 'tdtc_snapshots_v3';
-const LS_LOGS_KEY = 'tdtc_logs_v3';
-const LS_API_URL_KEY = 'tdtc_gsheet_api_url';
+const LS_FLOORS_KEY = 'tdtc_floors_v4';
+const LS_SNAPSHOTS_KEY = 'tdtc_snapshots_v4';
+const LS_LOGS_KEY = 'tdtc_logs_v4';
+const LS_API_URL_KEY = 'tdtc_gsheet_api_url_v2';
 
 const DEFAULT_GSHEET_API_URL =
-  'https://script.google.com/macros/s/AKfycbyPUwlYR0Jec7a1amA2XJbRflzC7Y5k7Budq_Ya0ZBQnxJkIcdYecr1bWp_Q0oy9NSWcA/exec';
+  'https://script.google.com/macros/s/AKfycbzPT1OOjhwrbTmQXDHaxeVSV8_5lB0hGokZ_mAPp0GsTOuodA3UMpj3g1aivm7skLWM/exec';
 
 // Support ?api=https://script.google.com/... in URL so Boss can share one pre-configured link!
 export function getGoogleSheetApiUrl(): string {
