@@ -15,9 +15,9 @@ import {
   getInitialSnapshots,
 } from '../utils/calculations';
 
-const LS_FLOORS_KEY = 'tdtc_floors_v2';
-const LS_SNAPSHOTS_KEY = 'tdtc_snapshots_v2';
-const LS_LOGS_KEY = 'tdtc_logs_v2';
+const LS_FLOORS_KEY = 'tdtc_floors_v3';
+const LS_SNAPSHOTS_KEY = 'tdtc_snapshots_v3';
+const LS_LOGS_KEY = 'tdtc_logs_v3';
 const LS_API_URL_KEY = 'tdtc_gsheet_api_url';
 
 // Support ?api=https://script.google.com/... in URL so Boss can share one pre-configured link!

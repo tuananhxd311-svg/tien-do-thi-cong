@@ -47,7 +47,9 @@ export const WeeklyCompareView: React.FC<Props> = ({
   const [area, setArea] = useState<AreaType>('phong');
   const [floorFilter, setFloorFilter] = useState<FloorId | 'ALL'>('ALL');
   const [snapAId, setSnapAId] = useState<string>(
-    snapshots[0]?.id || '2026-12-15'
+    snapshots.find((s) => s.id === '2026-12-19')?.id ||
+      snapshots[0]?.id ||
+      '2026-12-15'
   );
   const [snapBId, setSnapBId] = useState<string>(LIVE_ID);
 

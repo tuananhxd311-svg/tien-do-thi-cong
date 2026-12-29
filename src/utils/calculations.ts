@@ -119,21 +119,35 @@ export function getInitialProjectData(): ProjectData {
 }
 
 export function getInitialSnapshots(): WeeklySnapshot[] {
-  const rawSnaps = seedDataRaw.snapshots as Array<{
+  const rawSnaps = seedDataRaw.snapshots as unknown as Array<{
     id: string;
     label: string;
     date: string;
+    createdAt?: string;
     createdBy: string;
-    data: Record<FloorId, FloorAreaData>;
+    summary?: SnapshotSummary;
+    notes?: SnapshotNotes;
+    data?: Record<FloorId, FloorAreaData>;
   }>;
 
   return rawSnaps.map((s) => {
-    const { summary, notes } = buildSnapshotSummary(s.data);
+    if (s.summary && s.notes) {
+      return {
+        id: s.id,
+        label: s.label,
+        date: s.date,
+        createdAt: s.createdAt || `${s.date}T17:00:00.000Z`,
+        createdBy: s.createdBy,
+        summary: s.summary,
+        notes: s.notes,
+      };
+    }
+    const { summary, notes } = buildSnapshotSummary(s.data!);
     return {
       id: s.id,
       label: s.label,
       date: s.date,
-      createdAt: `${s.date}T17:00:00.000Z`,
+      createdAt: s.createdAt || `${s.date}T17:00:00.000Z`,
       createdBy: s.createdBy,
       summary,
       notes,
