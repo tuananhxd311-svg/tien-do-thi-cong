@@ -74,15 +74,45 @@ function writeLocal<T>(key: string, value: T) {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
+function normalizeDateStr(raw: unknown): string {
+  const s = String(raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  if (!Number.isNaN(d.getTime())) {
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return s;
+}
+
+function normalizeLabelStr(rawLabel: unknown, normDate: string): string {
+  const s = String(rawLabel || '').trim();
+  if (!s || s.includes('GMT') || /^\w{3}\s\w{3}\s\d{2}\s\d{4}/.test(s)) {
+    const [y, m, d] = normDate.split('-');
+    return y && m && d ? `Ngày ${d}/${m}/${y}` : s;
+  }
+  return s;
+}
+
 function emitAll(
   floors: ProjectData,
   snaps: WeeklySnapshot[],
   logs: ActivityLog[]
 ) {
+  const normalizedSnaps = snaps
+    .map((s) => {
+      const date = normalizeDateStr(s.date);
+      return {
+        ...s,
+        date,
+        label: normalizeLabelStr(s.label, date),
+      };
+    })
+    .sort((a, b) => a.date.localeCompare(b.date));
   floorListeners.forEach((fn) => fn(structuredClone(floors)));
-  snapListeners.forEach((fn) =>
-    fn([...snaps].sort((a, b) => a.date.localeCompare(b.date)))
-  );
+  snapListeners.forEach((fn) => fn(normalizedSnaps));
   logListeners.forEach((fn) => fn([...logs]));
 }
 

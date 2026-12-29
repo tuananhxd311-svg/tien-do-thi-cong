@@ -40,6 +40,34 @@ interface Props {
 
 const LIVE_ID = '__LIVE__';
 
+function formatVNDate(raw: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [y, m, d] = raw.split('-');
+    return `${d}/${m}/${y}`;
+  }
+  const d = new Date(raw);
+  if (!Number.isNaN(d.getTime())) {
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  return raw;
+}
+
+function formatShortChartName(s: WeeklySnapshot): string {
+  if (s.id === LIVE_ID) return 'Hiện tại';
+  const vn = formatVNDate(s.date);
+  return vn.replace('/2026', '');
+}
+
+function formatOptionText(s: WeeklySnapshot): string {
+  const vn = formatVNDate(s.date);
+  if (s.id === LIVE_ID) return `Hiện tại (Live) (${vn})`;
+  if (s.label.includes('GMT') || !s.label.trim()) return `Ngày ${vn}`;
+  return `${s.label} (${vn})`;
+}
+
 export const WeeklyCompareView: React.FC<Props> = ({
   projectData,
   snapshots,
@@ -57,7 +85,7 @@ export const WeeklyCompareView: React.FC<Props> = ({
   const [showCreate, setShowCreate] = useState(false);
   const todayISO = new Date().toISOString().slice(0, 10);
   const [newLabel, setNewLabel] = useState(
-    `Tuần mới (${new Date().toLocaleDateString('vi-VN')})`
+    `Ngày ${new Date().toLocaleDateString('vi-VN')}`
   );
   const [newDate, setNewDate] = useState(todayISO);
   const [savingSnap, setSavingSnap] = useState(false);
@@ -88,7 +116,7 @@ export const WeeklyCompareView: React.FC<Props> = ({
 
   const trendData = useMemo(() => {
     return allOptions.map((s) => ({
-      name: s.label.replace('Ngày ', '').replace('/2026', ''),
+      name: formatShortChartName(s),
       Phòng: calcAreaOverallAvg(s.summary, 'phong', floorFilter),
       'Hành Lang': calcAreaOverallAvg(s.summary, 'hanh_lang', floorFilter),
       'Sảnh TM': calcAreaOverallAvg(s.summary, 'lobby', floorFilter),
@@ -151,10 +179,10 @@ export const WeeklyCompareView: React.FC<Props> = ({
         <div>
           <h2 className="text-lg font-bold flex items-center gap-2">
             <CalendarCheck className="w-5 h-5 text-emerald-400" />
-            So sánh tiến độ giữa các Tuần / Kỳ báo cáo
+            So sánh tiến độ theo Ngày
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 mt-1">
-            Mỗi cuối tuần bấm <strong>"Chốt báo cáo tuần"</strong> để đóng băng số liệu và theo dõi tốc độ tăng trưởng từng hạng mục.
+            Chọn bất kỳ 2 ngày nào để đối chiếu, hoặc bấm <strong>"Chốt báo cáo ngày"</strong> để lưu lại mốc tiến độ cuối ngày.
           </p>
         </div>
         <button
@@ -162,7 +190,7 @@ export const WeeklyCompareView: React.FC<Props> = ({
           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm shadow-sm transition shrink-0 cursor-pointer"
         >
           <Camera className="w-4 h-4" />
-          Chốt báo cáo tuần
+          Chốt báo cáo ngày
         </button>
       </div>
 
@@ -174,14 +202,14 @@ export const WeeklyCompareView: React.FC<Props> = ({
         >
           <div>
             <label className="block text-xs font-bold text-emerald-900 mb-1">
-              Tên kỳ báo cáo / Tuần
+              Tên mốc ngày
             </label>
             <input
               type="text"
               required
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
-              placeholder="VD: Tuần 52 (26/12/2026)"
+              placeholder="VD: Ngày 29/12/2026"
               className="w-full px-3 py-2 text-sm bg-white border border-emerald-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
@@ -221,7 +249,7 @@ export const WeeklyCompareView: React.FC<Props> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-blue-600" />
-            Biểu đồ tăng trưởng hoàn thiện qua các kỳ (%)
+            Biểu đồ tăng trưởng hoàn thiện theo ngày (%)
           </h3>
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-slate-500">Phạm vi:</span>
@@ -284,7 +312,7 @@ export const WeeklyCompareView: React.FC<Props> = ({
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-3 items-center">
             <div>
               <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
-                Kỳ gốc (Tuần A)
+                Ngày gốc (Mốc A)
               </label>
               <select
                 value={snapA.id}
@@ -293,7 +321,7 @@ export const WeeklyCompareView: React.FC<Props> = ({
               >
                 {allOptions.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.label} ({s.date})
+                    {formatOptionText(s)}
                   </option>
                 ))}
               </select>
@@ -305,7 +333,7 @@ export const WeeklyCompareView: React.FC<Props> = ({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
-                Kỳ so sánh (Tuần B)
+                Ngày so sánh (Mốc B)
               </label>
               <select
                 value={snapB.id}
@@ -314,7 +342,7 @@ export const WeeklyCompareView: React.FC<Props> = ({
               >
                 {allOptions.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.label} ({s.date})
+                    {formatOptionText(s)}
                   </option>
                 ))}
               </select>
@@ -364,8 +392,8 @@ export const WeeklyCompareView: React.FC<Props> = ({
               <tr>
                 <th className="py-3 px-3 w-12 text-center">STT</th>
                 <th className="py-3 px-3 min-w-[220px]">Hạng mục công việc</th>
-                <th className="py-3 px-3 text-center w-32">{snapA.label}</th>
-                <th className="py-3 px-3 text-center w-32">{snapB.label}</th>
+                <th className="py-3 px-3 text-center w-32">{formatShortChartName(snapA)}</th>
+                <th className="py-3 px-3 text-center w-32">{formatShortChartName(snapB)}</th>
                 <th className="py-3 px-3 text-center w-32">Chênh lệch</th>
                 <th className="py-3 px-3 text-center w-32">Đánh giá</th>
               </tr>
