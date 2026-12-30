@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CalendarCheck,
+  CalendarDays,
+  CalendarRange,
   Camera,
   Check,
   TrendingUp,
@@ -38,6 +40,7 @@ interface Props {
   snapshots: WeeklySnapshot[];
 }
 
+type CompareMode = 'day' | 'week';
 const LIVE_ID = '__LIVE__';
 
 function formatVNDate(raw: string): string {
@@ -53,6 +56,17 @@ function formatVNDate(raw: string): string {
     return `${dd}/${mm}/${yyyy}`;
   }
   return raw;
+}
+
+function getISOWeekInfo(isoDate: string): { year: number; week: number; key: string } {
+  const parts = isoDate.split('-').map(Number);
+  const d = new Date(Date.UTC(parts[0] || 2026, (parts[1] || 1) - 1, parts[2] || 1));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  const year = d.getUTCFullYear();
+  return { year, week, key: `${year}-W${String(week).padStart(2, '0')}` };
 }
 
 function formatShortChartName(s: WeeklySnapshot): string {
@@ -72,14 +86,19 @@ export const WeeklyCompareView: React.FC<Props> = ({
   projectData,
   snapshots,
 }) => {
+  const [mode, setMode] = useState<CompareMode>('day');
   const [area, setArea] = useState<AreaType>('phong');
   const [floorFilter, setFloorFilter] = useState<FloorId | 'ALL'>('ALL');
-  const [snapAId, setSnapAId] = useState<string>(
-    snapshots.find((s) => s.id === '2026-12-19')?.id ||
-      snapshots[0]?.id ||
-      '2026-12-15'
-  );
-  const [snapBId, setSnapBId] = useState<string>(LIVE_ID);
+  const userTouchedSelection = useRef(false);
+
+  const [snapAId, setSnapAId] = useState<string>(() => {
+    const len = snapshots.length;
+    return len >= 2 ? snapshots[len - 2].id : snapshots[0]?.id || '';
+  });
+  const [snapBId, setSnapBId] = useState<string>(() => {
+    const len = snapshots.length;
+    return len >= 1 ? snapshots[len - 1].id : LIVE_ID;
+  });
 
   // New snapshot modal state
   const [showCreate, setShowCreate] = useState(false);
@@ -104,24 +123,168 @@ export const WeeklyCompareView: React.FC<Props> = ({
     };
   }, [projectData, todayISO]);
 
-  const allOptions = useMemo(
+  // Group daily snapshots into weekly milestones (taking the latest day in each ISO week)
+  const weeklySummaries = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        weekKey: string;
+        weekNum: number;
+        firstDate: string;
+        lastDate: string;
+        snapshot: WeeklySnapshot;
+      }
+    >();
+    const sorted = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
+    for (const s of sorted) {
+      const info = getISOWeekInfo(s.date);
+      const existing = map.get(info.key);
+      if (!existing) {
+        map.set(info.key, {
+          weekKey: info.key,
+          weekNum: info.week,
+          firstDate: s.date,
+          lastDate: s.date,
+          snapshot: {
+            ...s,
+            id: `WEEK_${info.key}`,
+            label: `Tuần ${info.week} (${formatVNDate(s.date).replace('/2026', '')})`,
+          },
+        });
+      } else {
+        existing.lastDate = s.date;
+        existing.snapshot = {
+          ...s,
+          id: `WEEK_${info.key}`,
+          label: `Tuần ${info.week} (${formatVNDate(existing.firstDate).replace('/2026', '')}–${formatVNDate(s.date).replace('/2026', '')})`,
+        };
+      }
+    }
+    return Array.from(map.values());
+  }, [snapshots]);
+
+  const allDayOptions = useMemo(
     () => [...snapshots, liveSnapshot],
     [snapshots, liveSnapshot]
   );
 
+  const allWeekOptions = useMemo(
+    () => weeklySummaries.map((w) => w.snapshot),
+    [weeklySummaries]
+  );
+
+  const activeOptions = mode === 'day' ? allDayOptions : allWeekOptions;
+
+  // Auto-select the 2 most recent days (or 2 most recent weeks) when data syncs or mode switches
+  useEffect(() => {
+    if (userTouchedSelection.current) return;
+    if (mode === 'day') {
+      if (snapshots.length >= 2) {
+        setSnapAId(snapshots[snapshots.length - 2].id);
+        setSnapBId(snapshots[snapshots.length - 1].id);
+      } else if (snapshots.length === 1) {
+        setSnapAId(snapshots[0].id);
+        setSnapBId(LIVE_ID);
+      }
+    } else {
+      if (allWeekOptions.length >= 2) {
+        setSnapAId(allWeekOptions[allWeekOptions.length - 2].id);
+        setSnapBId(allWeekOptions[allWeekOptions.length - 1].id);
+      } else if (allWeekOptions.length === 1) {
+        setSnapAId(allWeekOptions[0].id);
+        setSnapBId(allWeekOptions[0].id);
+      }
+    }
+  }, [mode, snapshots, allWeekOptions]);
+
+  const handleModeChange = (nextMode: CompareMode) => {
+    userTouchedSelection.current = false;
+    setMode(nextMode);
+  };
+
   const snapA =
-    allOptions.find((s) => s.id === snapAId) || snapshots[0] || liveSnapshot;
+    activeOptions.find((s) => s.id === snapAId) ||
+    activeOptions[Math.max(0, activeOptions.length - 2)] ||
+    liveSnapshot;
   const snapB =
-    allOptions.find((s) => s.id === snapBId) || liveSnapshot;
+    activeOptions.find((s) => s.id === snapBId) ||
+    activeOptions[activeOptions.length - 1] ||
+    liveSnapshot;
 
   const trendData = useMemo(() => {
-    return allOptions.map((s) => ({
-      name: formatShortChartName(s),
+    const source = mode === 'day' ? snapshots : allWeekOptions;
+    return source.map((s) => ({
+      name: mode === 'day' ? formatShortChartName(s) : s.label,
       Phòng: calcAreaOverallAvg(s.summary, 'phong', floorFilter),
       'Hành Lang': calcAreaOverallAvg(s.summary, 'hanh_lang', floorFilter),
       'Sảnh TM': calcAreaOverallAvg(s.summary, 'lobby', floorFilter),
     }));
-  }, [allOptions, floorFilter]);
+  }, [mode, snapshots, allWeekOptions, floorFilter]);
+
+  const weeklyOverviewRows = useMemo(() => {
+    return weeklySummaries.map((w, idx) => {
+      const p = calcAreaOverallAvg(w.snapshot.summary, 'phong', floorFilter);
+      const h = calcAreaOverallAvg(w.snapshot.summary, 'hanh_lang', floorFilter);
+      const l = calcAreaOverallAvg(w.snapshot.summary, 'lobby', floorFilter);
+      const allVals = [
+        ...Object.values(w.snapshot.summary).flatMap((f) => [
+          ...Object.values(f.phong),
+          ...Object.values(f.hanh_lang),
+          ...Object.values(f.lobby),
+        ]),
+      ];
+      const overall =
+        floorFilter === 'ALL'
+          ? round1(
+              allVals.reduce((a, b) => a + b, 0) / Math.max(1, allVals.length)
+            )
+          : round1(
+              [
+                ...Object.values(w.snapshot.summary[floorFilter].phong),
+                ...Object.values(w.snapshot.summary[floorFilter].hanh_lang),
+                ...Object.values(w.snapshot.summary[floorFilter].lobby),
+              ].reduce((a, b) => a + b, 0) / 45
+            );
+
+      const prev = idx > 0 ? weeklySummaries[idx - 1] : null;
+      const prevOverall = prev
+        ? floorFilter === 'ALL'
+          ? round1(
+              Object.values(prev.snapshot.summary)
+                .flatMap((f) => [
+                  ...Object.values(f.phong),
+                  ...Object.values(f.hanh_lang),
+                  ...Object.values(f.lobby),
+                ])
+                .reduce((a, b) => a + b, 0) /
+                Math.max(
+                  1,
+                  Object.values(prev.snapshot.summary).flatMap((f) => [
+                    ...Object.values(f.phong),
+                    ...Object.values(f.hanh_lang),
+                    ...Object.values(f.lobby),
+                  ]).length
+                )
+            )
+          : round1(
+              [
+                ...Object.values(prev.snapshot.summary[floorFilter].phong),
+                ...Object.values(prev.snapshot.summary[floorFilter].hanh_lang),
+                ...Object.values(prev.snapshot.summary[floorFilter].lobby),
+              ].reduce((a, b) => a + b, 0) / 45
+            )
+        : null;
+
+      return {
+        ...w,
+        p,
+        h,
+        l,
+        overall,
+        delta: prevOverall !== null ? round1(overall - prevOverall) : null,
+      };
+    });
+  }, [weeklySummaries, floorFilter]);
 
   const compareRows = useMemo(() => {
     return SEED_META.items[area].map((item) => {
@@ -153,13 +316,14 @@ export const WeeklyCompareView: React.FC<Props> = ({
         createdBy: localStorage.getItem('tdtc_supervisor_name') || 'Quản lý dự án',
         projectData,
       });
+      userTouchedSelection.current = true;
       setSnapBId(created.id);
       setShowCreate(false);
-      setToast(`Đã chốt kỳ báo cáo: ${created.label}`);
+      setToast(`Đã chốt mốc báo cáo: ${created.label}`);
       setTimeout(() => setToast(null), 3000);
     } catch (err) {
       console.error(err);
-      setToast('Lỗi khi chốt kỳ báo cáo!');
+      setToast('Lỗi khi chốt mốc báo cáo!');
     } finally {
       setSavingSnap(false);
     }
@@ -174,24 +338,50 @@ export const WeeklyCompareView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Header + Snapshot Freeze Action */}
+      {/* Header + Mode Switcher */}
       <div className="bg-gradient-to-r from-slate-900 to-blue-900 text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
         <div>
           <h2 className="text-lg font-bold flex items-center gap-2">
             <CalendarCheck className="w-5 h-5 text-emerald-400" />
-            So sánh tiến độ theo Ngày
+            So sánh tiến độ theo Ngày & Theo Tuần
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 mt-1">
-            Chọn bất kỳ 2 ngày nào để đối chiếu, hoặc bấm <strong>"Chốt báo cáo ngày"</strong> để lưu lại mốc tiến độ cuối ngày.
+            Tự động đối chiếu <strong>2 ngày gần nhất</strong> hoặc chuyển sang chế độ <strong>Theo Tuần</strong> để xem tổng hợp từng tuần.
           </p>
         </div>
-        <button
-          onClick={() => setShowCreate((v) => !v)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm shadow-sm transition shrink-0 cursor-pointer"
-        >
-          <Camera className="w-4 h-4" />
-          Chốt báo cáo ngày
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="bg-slate-800/80 p-1 rounded-xl flex gap-1 border border-slate-700">
+            <button
+              onClick={() => handleModeChange('day')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                mode === 'day'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              Theo Ngày
+            </button>
+            <button
+              onClick={() => handleModeChange('week')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                mode === 'week'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <CalendarRange className="w-3.5 h-3.5" />
+              Theo Tuần
+            </button>
+          </div>
+          <button
+            onClick={() => setShowCreate((v) => !v)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer"
+          >
+            <Camera className="w-4 h-4" />
+            Chốt mốc mới
+          </button>
+        </div>
       </div>
 
       {/* Create Snapshot Inline Form */}
@@ -209,7 +399,7 @@ export const WeeklyCompareView: React.FC<Props> = ({
               required
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
-              placeholder="VD: Ngày 29/12/2026"
+              placeholder="VD: Ngày 30/12/2026"
               className="w-full px-3 py-2 text-sm bg-white border border-emerald-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
@@ -244,13 +434,18 @@ export const WeeklyCompareView: React.FC<Props> = ({
         </form>
       )}
 
-      {/* Trend Chart Across All Snapshots */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-blue-600" />
-            Biểu đồ tăng trưởng hoàn thiện theo ngày (%)
-          </h3>
+      {/* Weekly Summary Table (Tổng hợp tình trạng thi công từng tuần) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+              <CalendarRange className="w-4 h-4 text-blue-600" />
+              Tổng hợp tình trạng thi công từng Tuần
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Tổng hợp theo mốc ngày cuối cùng có dữ liệu của mỗi tuần
+            </p>
+          </div>
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-slate-500">Phạm vi:</span>
             <select
@@ -268,6 +463,75 @@ export const WeeklyCompareView: React.FC<Props> = ({
               ))}
             </select>
           </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm text-left border-collapse">
+            <thead className="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+              <tr>
+                <th className="py-2.5 px-3 font-bold">Tuần</th>
+                <th className="py-2.5 px-3 font-bold">Khoảng ngày</th>
+                <th className="py-2.5 px-3 text-center font-bold">Phòng (%)</th>
+                <th className="py-2.5 px-3 text-center font-bold">Hành Lang (%)</th>
+                <th className="py-2.5 px-3 text-center font-bold">Sảnh TM (%)</th>
+                <th className="py-2.5 px-3 text-center font-bold">TB Chung (%)</th>
+                <th className="py-2.5 px-3 text-center font-bold">Tăng/Giảm Tuần</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {weeklyOverviewRows.map((w) => (
+                <tr key={w.weekKey} className="hover:bg-slate-50">
+                  <td className="py-2.5 px-3 font-bold text-slate-900">
+                    Tuần {w.weekNum}
+                  </td>
+                  <td className="py-2.5 px-3 text-slate-600">
+                    {formatVNDate(w.firstDate).replace('/2026', '')} →{' '}
+                    {formatVNDate(w.lastDate)}
+                  </td>
+                  <td className="py-2.5 px-3 text-center font-semibold text-blue-700">
+                    {w.p}%
+                  </td>
+                  <td className="py-2.5 px-3 text-center font-semibold text-emerald-700">
+                    {w.h}%
+                  </td>
+                  <td className="py-2.5 px-3 text-center font-semibold text-indigo-700">
+                    {w.l}%
+                  </td>
+                  <td className="py-2.5 px-3 text-center font-extrabold text-slate-900">
+                    {w.overall}%
+                  </td>
+                  <td className="py-2.5 px-3 text-center">
+                    {w.delta === null ? (
+                      <span className="text-slate-400 text-xs">Mốc đầu</span>
+                    ) : (
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-md text-xs font-bold ${
+                          w.delta > 0
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : w.delta < 0
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {w.delta > 0 ? `+${w.delta}%` : `${w.delta}%`}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Trend Chart */}
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-blue-600" />
+            {mode === 'day'
+              ? 'Biểu đồ tăng trưởng hoàn thiện theo Ngày (%)'
+              : 'Biểu đồ tăng trưởng hoàn thiện theo Tuần (%)'}
+          </h3>
         </div>
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
@@ -312,16 +576,19 @@ export const WeeklyCompareView: React.FC<Props> = ({
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-3 items-center">
             <div>
               <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
-                Ngày gốc (Mốc A)
+                {mode === 'day' ? 'Ngày gốc (Mốc A)' : 'Tuần gốc (Tuần A)'}
               </label>
               <select
                 value={snapA.id}
-                onChange={(e) => setSnapAId(e.target.value)}
+                onChange={(e) => {
+                  userTouchedSelection.current = true;
+                  setSnapAId(e.target.value);
+                }}
                 className="w-full p-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold"
               >
-                {allOptions.map((s) => (
+                {activeOptions.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {formatOptionText(s)}
+                    {mode === 'day' ? formatOptionText(s) : s.label}
                   </option>
                 ))}
               </select>
@@ -333,16 +600,19 @@ export const WeeklyCompareView: React.FC<Props> = ({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
-                Ngày so sánh (Mốc B)
+                {mode === 'day' ? 'Ngày so sánh (Mốc B)' : 'Tuần so sánh (Tuần B)'}
               </label>
               <select
                 value={snapB.id}
-                onChange={(e) => setSnapBId(e.target.value)}
+                onChange={(e) => {
+                  userTouchedSelection.current = true;
+                  setSnapBId(e.target.value);
+                }}
                 className="w-full p-2.5 rounded-xl border border-blue-300 bg-blue-50/50 text-sm font-semibold text-blue-900"
               >
-                {allOptions.map((s) => (
+                {activeOptions.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {formatOptionText(s)}
+                    {mode === 'day' ? formatOptionText(s) : s.label}
                   </option>
                 ))}
               </select>
@@ -392,8 +662,12 @@ export const WeeklyCompareView: React.FC<Props> = ({
               <tr>
                 <th className="py-3 px-3 w-12 text-center">STT</th>
                 <th className="py-3 px-3 min-w-[220px]">Hạng mục công việc</th>
-                <th className="py-3 px-3 text-center w-32">{formatShortChartName(snapA)}</th>
-                <th className="py-3 px-3 text-center w-32">{formatShortChartName(snapB)}</th>
+                <th className="py-3 px-3 text-center w-32">
+                  {mode === 'day' ? formatShortChartName(snapA) : snapA.label}
+                </th>
+                <th className="py-3 px-3 text-center w-32">
+                  {mode === 'day' ? formatShortChartName(snapB) : snapB.label}
+                </th>
                 <th className="py-3 px-3 text-center w-32">Chênh lệch</th>
                 <th className="py-3 px-3 text-center w-32">Đánh giá</th>
               </tr>
@@ -401,47 +675,45 @@ export const WeeklyCompareView: React.FC<Props> = ({
             <tbody className="divide-y divide-slate-100">
               {compareRows.map(({ item, valA, valB, delta }) => (
                 <tr key={item.id} className="hover:bg-slate-50/70">
-                  <td className="py-2.5 px-3 text-center text-slate-500 font-medium">
+                  <td className="py-2.5 px-3 text-center text-slate-400 font-medium">
                     {item.stt}
                   </td>
-                  <td className="py-2.5 px-3 font-medium text-slate-900">
+                  <td className="py-2.5 px-3 font-medium text-slate-800">
                     {item.name}
                   </td>
-                  <td className="py-2.5 px-3 text-center text-slate-600 font-semibold">
+                  <td className="py-2.5 px-3 text-center text-slate-600 font-medium">
                     {valA}%
                   </td>
-                  <td className="py-2.5 px-3 text-center text-slate-900 font-bold">
+                  <td className="py-2.5 px-3 text-center font-bold text-slate-900">
                     {valB}%
                   </td>
-                  <td className="py-2.5 px-3 text-center font-bold">
-                    {delta > 0 ? (
-                      <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700">
-                        +{delta}%
-                      </span>
-                    ) : delta < 0 ? (
-                      <span className="inline-block px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700">
-                        {delta}%
-                      </span>
-                    ) : (
-                      <span className="text-slate-400">0%</span>
-                    )}
+                  <td className="py-2.5 px-3 text-center">
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded-md text-xs font-bold ${
+                        delta > 0
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : delta < 0
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-slate-100 text-slate-400'
+                      }`}
+                    >
+                      {delta > 0 ? `+${delta}%` : `${delta}%`}
+                    </span>
                   </td>
                   <td className="py-2.5 px-3 text-center text-xs">
                     {valB >= 100 ? (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                      <span className="text-emerald-600 font-semibold">
                         Hoàn thành
                       </span>
                     ) : delta > 0 ? (
-                      <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-semibold">
-                        Đang tiến triển
+                      <span className="text-blue-600 font-semibold">
+                        Đang tăng tốc
                       </span>
                     ) : valB === 0 ? (
-                      <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 font-semibold">
-                        Đứng im 0%
-                      </span>
+                      <span className="text-slate-400">Chưa triển khai</span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">
-                        Không đổi
+                      <span className="text-amber-600 font-medium">
+                        Đứng tiến độ
                       </span>
                     )}
                   </td>

@@ -173,7 +173,7 @@ export default function App() {
               }`}
             >
               <CalendarRange className="w-4 h-4" />
-              <span>So sánh Ngày</span>
+              <span>So sánh Ngày & Tuần</span>
             </button>
           </div>
         </div>
