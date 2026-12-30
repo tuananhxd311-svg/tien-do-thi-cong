@@ -15,9 +15,9 @@ import {
   getInitialSnapshots,
 } from '../utils/calculations';
 
-const LS_FLOORS_KEY = 'tdtc_floors_v4';
-const LS_SNAPSHOTS_KEY = 'tdtc_snapshots_v4';
-const LS_LOGS_KEY = 'tdtc_logs_v4';
+const LS_FLOORS_KEY = 'tdtc_floors_v5';
+const LS_SNAPSHOTS_KEY = 'tdtc_snapshots_v5';
+const LS_LOGS_KEY = 'tdtc_logs_v5';
 const LS_API_URL_KEY = 'tdtc_gsheet_api_url_v2';
 
 const DEFAULT_GSHEET_API_URL =
@@ -58,10 +58,33 @@ const floorListeners = new Set<Listener<ProjectData>>();
 const snapListeners = new Set<Listener<WeeklySnapshot[]>>();
 const logListeners = new Set<Listener<ActivityLog[]>>();
 
+function isNonZeroProjectData(data: ProjectData): boolean {
+  for (const fid of FLOOR_ORDER) {
+    const f = data?.[fid];
+    if (!f) continue;
+    for (const area of ['phong', 'hanh_lang', 'lobby'] as AreaType[]) {
+      for (const item of Object.values(f[area] || {})) {
+        for (const v of Object.values(item?.units || {})) {
+          if (Number(v) > 0) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 function readLocal<T>(key: string, fallback: () => T): T {
   try {
     const raw = localStorage.getItem(key);
-    if (raw) return JSON.parse(raw) as T;
+    if (raw) {
+      const parsed = JSON.parse(raw) as T;
+      if (key === LS_FLOORS_KEY && !isNonZeroProjectData(parsed as unknown as ProjectData)) {
+        const init = fallback();
+        localStorage.setItem(key, JSON.stringify(init));
+        return init;
+      }
+      return parsed;
+    }
   } catch {
     // ignore
   }
@@ -162,7 +185,17 @@ async function postToSheet(payload: Record<string, unknown>): Promise<boolean> {
   return Boolean(json?.ok);
 }
 
+let syncInFlight: Promise<boolean> | null = null;
+
 export async function syncFromGoogleSheet(): Promise<boolean> {
+  if (syncInFlight) return syncInFlight;
+  syncInFlight = runSyncFromGoogleSheet().finally(() => {
+    syncInFlight = null;
+  });
+  return syncInFlight;
+}
+
+async function runSyncFromGoogleSheet(): Promise<boolean> {
   const apiUrl = getGoogleSheetApiUrl();
   if (!apiUrl) {
     const floors = readLocal(LS_FLOORS_KEY, getInitialProjectData);
