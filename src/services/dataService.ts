@@ -198,11 +198,37 @@ export async function syncFromGoogleSheet(): Promise<boolean> {
     }
 
     const base = getInitialProjectData();
+    let hasValidRemoteFloorData = false;
     for (const fid of FLOOR_ORDER) {
-      if (json.floors[fid]) {
-        base[fid] = json.floors[fid];
+      const rf = json.floors?.[fid];
+      if (!rf) continue;
+      for (const area of ['phong', 'hanh_lang', 'lobby'] as AreaType[]) {
+        const areaMap = rf[area];
+        if (areaMap && Object.keys(areaMap).length > 0) {
+          hasValidRemoteFloorData = true;
+          for (const [iid, itemProg] of Object.entries(areaMap)) {
+            if (base[fid][area][iid] && itemProg) {
+              base[fid][area][iid] = itemProg as typeof base[typeof fid][typeof area][string];
+            }
+          }
+        }
+      }
+      if (hasValidRemoteFloorData) {
+        if (rf.updatedAt) base[fid].updatedAt = rf.updatedAt;
+        if (rf.updatedBy) base[fid].updatedBy = rf.updatedBy;
       }
     }
+
+    // Filter out empty snapshots (e.g. a newly created blank daily tab like 30.12.2026)
+    const isNonEmptySnap = (s: WeeklySnapshot): boolean => {
+      if (!s?.summary) return false;
+      for (const fid of FLOOR_ORDER) {
+        const p = s.summary[fid]?.phong;
+        if (p && Object.keys(p).length > 0) return true;
+      }
+      return false;
+    };
+
     // Merge local seed snapshots (15/12 -> 28/12) with remote snapshots by normalized date
     const mergedByDate = new Map<string, WeeklySnapshot>();
     for (const s of getInitialSnapshots()) {
@@ -210,6 +236,7 @@ export async function syncFromGoogleSheet(): Promise<boolean> {
       mergedByDate.set(d, { ...s, date: d });
     }
     for (const s of json.snapshots as WeeklySnapshot[]) {
+      if (!isNonEmptySnap(s)) continue;
       const d = normalizeDateStr(s.date);
       mergedByDate.set(d, {
         ...s,
@@ -220,6 +247,29 @@ export async function syncFromGoogleSheet(): Promise<boolean> {
     const snaps: WeeklySnapshot[] = Array.from(mergedByDate.values()).sort(
       (a, b) => a.date.localeCompare(b.date)
     );
+
+    // If latest remote tab was blank (0 items), populate current from latest non-empty snapshot summary
+    if (!hasValidRemoteFloorData && snaps.length > 0) {
+      const latestSnap = snaps[snaps.length - 1];
+      for (const fid of FLOOR_ORDER) {
+        for (const area of ['phong', 'hanh_lang', 'lobby'] as AreaType[]) {
+          const sumArea = latestSnap.summary?.[fid]?.[area];
+          const noteArea = latestSnap.notes?.[fid]?.[area];
+          if (!sumArea) continue;
+          for (const [iid, avgVal] of Object.entries(sumArea)) {
+            const item = base[fid][area][iid];
+            if (item) {
+              for (const u of Object.keys(item.units)) {
+                item.units[u] = avgVal;
+              }
+              if (noteArea?.[iid] !== undefined) {
+                item.note = noteArea[iid];
+              }
+            }
+          }
+        }
+      }
+    }
     const logs: ActivityLog[] = Array.isArray(json.logs) ? json.logs : [];
 
     writeLocal(LS_FLOORS_KEY, base);

@@ -61,6 +61,7 @@ function parseDailySheet(sh) {
   var currentArea = null;
   var unitCols = [];
 
+  var hasData = false;
   for (var r = 0; r < vals.length; r++) {
     var row = vals[r];
     var c0 = row[0];
@@ -122,9 +123,10 @@ function parseDailySheet(sh) {
       floors[currentFloor][currentArea][iid] = { contractor: contractor, note: note, units: units };
       summary[currentFloor][currentArea][iid] = avg;
       if (note) notes[currentFloor][currentArea][iid] = note;
+      hasData = true;
     }
   }
-  return { floors: floors, summary: summary, notes: notes };
+  return { floors: floors, summary: summary, notes: notes, hasData: hasData };
 }
 
 function doGet(e) {
@@ -149,8 +151,9 @@ function doGet(e) {
     var floors = {};
     var dailySnapshots = [];
     if (dailyTabs.length > 0) {
-      dailyTabs.forEach(function (dt, idx) {
+      dailyTabs.forEach(function (dt) {
         var parsed = parseDailySheet(dt.sheet);
+        if (!parsed.hasData) return;
         dailySnapshots.push({
           id: dt.iso,
           label: dt.label,
@@ -160,9 +163,7 @@ function doGet(e) {
           summary: parsed.summary,
           notes: parsed.notes,
         });
-        if (idx === dailyTabs.length - 1) {
-          floors = parsed.floors;
-        }
+        floors = parsed.floors;
       });
     } else {
       const stateLast = stateSh.getLastRow();
